@@ -1,0 +1,91 @@
+<?php
+
+use Illuminate\Support\Facades\Route;
+use Inertia\Inertia;
+Route::inertia('/', 'welcome')->name('home');
+
+// Redirection après connexion selon le rôle
+Route::middleware(['auth'])->group(function () {
+
+    Route::get('/dashboard', function () {
+        $utilisateur = auth()->user();
+
+        return match ($utilisateur->role) {
+            'administrateur' => redirect()->route('administrateur.dashboard'),
+            'donneur' => redirect()->route('donneur.dashboard'),
+            'demandeur' => redirect()->route('demandeur.dashboard'),
+            default => abort(403, 'Rôle utilisateur non reconnu.'),
+        };
+    })->name('dashboard');
+
+    // Espace administrateur
+    Route::middleware('role:administrateur')
+        ->prefix('administrateur')
+        ->name('administrateur.')
+        ->group(function () {
+            Route::inertia('/dashboard', 'administrateur/dashboard')
+                ->name('dashboard');
+        });
+
+    // Espace donneur
+    Route::middleware('role:donneur')
+        ->prefix('donneur')
+        ->name('donneur.')
+        ->group(function () {
+            Route::inertia('/dashboard', 'donneur/dashboard')
+                ->name('dashboard');
+        });
+
+    // Espace demandeur
+    Route::middleware('role:demandeur')
+        ->prefix('demandeur')
+        ->name('demandeur.')
+        ->group(function () {
+            Route::inertia('/dashboard', 'demandeur/dashboard')
+                ->name('dashboard');
+        });
+});
+Route::middleware(['auth'])->group(function () {
+
+    Route::get('/espace-demandeur', function () {
+        abort_unless(auth()->user()->role === 'demandeur', 403);
+
+        return Inertia::render('demandeur/dashboard');
+    })->name('demandeur.dashboard');
+
+});
+Route::get('/donneur/demandes', function () {
+    abort_unless(auth()->user()->role === 'donneur', 403);
+
+    return Inertia::render('donneur/demandes/index');
+})->name('donneur.demandes');
+
+Route::get('/donneur/dons', function () {
+    abort_unless(auth()->user()->role === 'donneur', 403);
+
+    return Inertia::render('donneur/dons/index');
+})->name('donneur.dons');
+
+Route::get('/donneur/disponibilite', function () {
+    abort_unless(auth()->user()->role === 'donneur', 403);
+
+    return Inertia::render('donneur/disponibilite/index');
+})->name('donneur.disponibilite');
+
+Route::get('/donneur/notifications', function () {
+    abort_unless(auth()->user()->role === 'donneur', 403);
+    return Inertia::render('donneur/notifications/index');
+})->name('donneur.notifications');
+
+Route::get('/donneur/profil', function () {
+    abort_unless(auth()->user()->role === 'donneur', 403);
+    return Inertia::render('donneur/profil/index');
+})->name('donneur.profil');
+
+
+
+
+
+
+require __DIR__.'/settings.php';
+
