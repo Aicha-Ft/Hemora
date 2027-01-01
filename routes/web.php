@@ -252,6 +252,11 @@ Route::put('/profil/mot-de-passe', [ProfilAdminController::class, 'updatePasswor
                 'destroy',
             ])->whereNumber('demande')->name('demandes.destroy');
 
+            Route::get('/demandes/{demande}/classement-donneurs', [
+                DemandeSangController::class,
+                'classementDonneurs',
+            ])->whereNumber('demande')->name('demandes.classement-donneurs');
+
             Route::get('/demandes/{demande}', [
                 DemandeSangController::class,
                 'show',

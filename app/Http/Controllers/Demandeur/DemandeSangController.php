@@ -8,8 +8,12 @@ use App\Models\DemandeSang;
 use App\Models\NotificationHemora;
 use App\Models\ProfilDonneur;
 use App\Models\ReponseDon;
-use Illuminate\Http\Request;
+use App\Services\Matching\MatchingDonneurService;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -625,5 +629,98 @@ class DemandeSangController extends Controller
         return redirect()
             ->route('demandeur.demandes.index')
             ->with('success', 'Votre demande a été annulée et les donneurs concernés ont été notifiés.');
+    }
+
+    /**
+     * Afficher le classement des donneurs compatibles sans données personnelles.
+     */
+    public function classementDonneurs(
+        Request $request,
+        DemandeSang $demande,
+        MatchingDonneurService $matchingDonneurService
+    ): JsonResponse {
+        abort_unless(
+            (int) $demande->demandeur_id === (int) $request->user()?->getAuthIdentifier(),
+            403
+        );
+
+        $cleCache = 'matching-donneurs-demande-'.$demande->getKey();
+        $calculerClassement = function () use ($demande, $matchingDonneurService): array {
+            $resultat = $matchingDonneurService->classerDonneurs($demande);
+
+            return [
+                'mode' => $resultat['mode'],
+                'donneurs' => array_map(
+                    static fn (array $donneur): array => [
+                        'id' => $donneur['id'],
+                        'score' => $donneur['score'],
+                        'raison' => $donneur['raison'],
+                    ],
+                    $resultat['donneurs']
+                ),
+            ];
+        };
+
+        $classement = Cache::remember(
+            $cleCache,
+            now()->addMinute(),
+            $calculerClassement
+        );
+
+        $identifiantsActifs = $this->identifiantsDonneursActifs($classement['donneurs']);
+
+        if (count($identifiantsActifs) !== count($classement['donneurs'])) {
+            Cache::forget($cleCache);
+            $classement = Cache::remember($cleCache, now()->addMinute(), $calculerClassement);
+            $identifiantsActifs = $this->identifiantsDonneursActifs($classement['donneurs']);
+        }
+
+        $donneurs = array_values(array_filter(
+            $classement['donneurs'],
+            static fn (array $donneur): bool => in_array(
+                (int) $donneur['id'],
+                $identifiantsActifs,
+                true
+            )
+        ));
+        $donneurs = array_map(
+            static fn (array $donneur): array => [
+                'score' => $donneur['score'],
+                'raison' => $donneur['raison'],
+            ],
+            $donneurs
+        );
+
+        return response()->json([
+            'mode' => $classement['mode'],
+            'total' => count($donneurs),
+            'donneurs' => $donneurs,
+        ]);
+    }
+
+    /**
+     * @param  array<int, array{id: int, score: int, raison: string}>  $donneurs
+     * @return array<int, int>
+     */
+    private function identifiantsDonneursActifs(array $donneurs): array
+    {
+        $identifiants = array_column($donneurs, 'id');
+
+        if ($identifiants === []) {
+            return [];
+        }
+
+        return array_map(
+            'intval',
+            ProfilDonneur::query()
+                ->whereIn('utilisateur_id', $identifiants)
+                ->where('disponible', true)
+                ->whereHas(
+                    'utilisateur',
+                    fn (Builder $requete): Builder => $requete->where('actif', true)
+                )
+                ->pluck('utilisateur_id')
+                ->all()
+        );
     }
 }

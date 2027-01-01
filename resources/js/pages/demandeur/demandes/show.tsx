@@ -1,5 +1,6 @@
 
-import { Head, Link, router } from "@inertiajs/react";
+import { classementDonneurs } from "@/actions/App/Http/Controllers/Demandeur/DemandeSangController";
+import { Head, Link, router, useHttp } from "@inertiajs/react";
 import {
     ArrowLeft,
     CalendarDays,
@@ -65,6 +66,17 @@ interface Demande {
 
 interface Props {
     demande: Demande;
+}
+
+interface DonneurRecommande {
+    score: number;
+    raison: string;
+}
+
+interface ClassementDonneurs {
+    mode: "ia" | "classique";
+    total: number;
+    donneurs: DonneurRecommande[];
 }
 
 const statuts: Record<
@@ -161,7 +173,43 @@ export default function ShowDemande({ demande }: Props) {
     const [copie, setCopie] = useState(false);
     const [reponseEnCours, setReponseEnCours] = useState<number | null>(null);
     const [confirmationEnCours, setConfirmationEnCours] = useState<number | null>(null);
+    const [classementTermine, setClassementTermine] = useState(false);
+    const [classementIndisponible, setClassementIndisponible] = useState(false);
+    const {
+        get: chargerClassement,
+        response: classement,
+        cancel: annulerChargementClassement,
+    } = useHttp<Record<string, string>, ClassementDonneurs>({});
     const visible = useEntree(60);
+
+    useEffect(() => {
+        let actif = true;
+
+        setClassementTermine(false);
+        setClassementIndisponible(false);
+
+        void chargerClassement(classementDonneurs.url({ demande: demande.id }), {
+            onError: () => {
+                if (actif) setClassementIndisponible(true);
+            },
+            onHttpException: () => {
+                if (actif) setClassementIndisponible(true);
+            },
+            onNetworkError: () => {
+                if (actif) setClassementIndisponible(true);
+            },
+            onFinish: () => {
+                if (actif) setClassementTermine(true);
+            },
+        }).catch(() => {
+            if (actif) setClassementIndisponible(true);
+        });
+
+        return () => {
+            actif = false;
+            annulerChargementClassement();
+        };
+    }, [demande.id, chargerClassement, annulerChargementClassement]);
 
     const annulerDemande = () => {
         if (
@@ -810,6 +858,83 @@ export default function ShowDemande({ demande }: Props) {
 
                         {/* ===== COLONNE DROITE ===== */}
                         <aside className="min-w-0 space-y-6">
+                            <section
+                                aria-labelledby="donneurs-recommandes-titre"
+                                className="rounded-3xl border border-[#F1D9DD] bg-white p-6 shadow-sm"
+                            >
+                                <div className="flex items-start gap-3">
+                                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#FBEDEF] text-[#8F1728]">
+                                        <MapPinned size={20} />
+                                    </div>
+                                    <div className="min-w-0">
+                                        <h2
+                                            id="donneurs-recommandes-titre"
+                                            className="text-base font-bold text-[#17243A]"
+                                        >
+                                            Donneurs compatibles recommandés
+                                        </h2>
+                                        {classementTermine && !classementIndisponible && classement && (
+                                            <span
+                                                className={`mt-2 inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                                                    classement.mode === "ia"
+                                                        ? "bg-violet-50 text-violet-700"
+                                                        : "bg-gray-100 text-gray-700"
+                                                }`}
+                                            >
+                                                {classement.mode === "ia"
+                                                    ? "Classement par IA"
+                                                    : "Classement classique"}
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <p className="mt-4 text-xs leading-relaxed text-gray-500">
+                                    Le score indique une pertinence géographique et technique, pas une
+                                    probabilité de réussite médicale. La compatibilité ABO/Rh est vérifiée
+                                    par Hemora.
+                                </p>
+
+                                {!classementTermine ? (
+                                    <div
+                                        className="mt-5 flex items-center gap-2 text-sm text-gray-500"
+                                        role="status"
+                                    >
+                                        <LoaderCircle size={17} className="animate-spin" />
+                                        Chargement du classement…
+                                    </div>
+                                ) : classementIndisponible ? (
+                                    <p className="mt-5 rounded-xl bg-gray-50 p-4 text-sm text-gray-600" role="status">
+                                        Le classement est temporairement indisponible. Veuillez réessayer plus tard.
+                                    </p>
+                                ) : classement?.donneurs.length ? (
+                                    <div className="mt-5 space-y-3">
+                                        {classement.donneurs.map((donneur, index) => (
+                                            <article
+                                                key={index}
+                                                className="rounded-2xl border border-gray-100 bg-gray-50/60 p-4"
+                                            >
+                                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                                    <p className="font-bold text-[#17243A]">
+                                                        Recommandation {index + 1}
+                                                    </p>
+                                                    <span className="rounded-full bg-[#FBEDEF] px-2.5 py-1 text-[11px] font-bold text-[#8F1728]">
+                                                        Pertinence : {donneur.score}/100
+                                                    </span>
+                                                </div>
+                                                <p className="mt-3 text-xs leading-relaxed text-gray-600">
+                                                    {donneur.raison}
+                                                </p>
+                                            </article>
+                                        ))}
+                                    </div>
+                                ) : (
+                                    <p className="mt-5 rounded-xl bg-gray-50 p-4 text-sm text-gray-600" role="status">
+                                        Aucun donneur compatible n’est disponible actuellement.
+                                    </p>
+                                )}
+                            </section>
+
                             <section className="rounded-3xl border border-[#F1D9DD] bg-white p-6 shadow-sm">
                                 <div className="flex items-center gap-3">
                                     <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#FBEDEF] text-[#8F1728]">
